@@ -13,14 +13,46 @@
         android:text="Office Silent Mode"
         android:textSize="24sp"
         android:textStyle="bold"
-        android:layout_marginBottom="16dp" />
+        android:layout_marginBottom="8dp" />
 
     <TextView
         android:id="@+id/subTitleText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Mon–Fri, 10:00–17:00"
+        android:text="Mon–Fri, custom time"
         android:textSize="16sp"
+        android:layout_marginBottom="24dp" />
+
+    <!-- Start time display + button -->
+    <TextView
+        android:id="@+id/textStartTime"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Start: 10:00"
+        android:textSize="16sp"
+        android:layout_marginBottom="8dp" />
+
+    <Button
+        android:id="@+id/buttonChangeStart"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Change start time"
+        android:layout_marginBottom="16dp" />
+
+    <!-- End time display + button -->
+    <TextView
+        android:id="@+id/textEndTime"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="End: 17:00"
+        android:textSize="16sp"
+        android:layout_marginBottom="8dp" />
+
+    <Button
+        android:id="@+id/buttonChangeEnd"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Change end time"
         android:layout_marginBottom="24dp" />
 
     <Switch
