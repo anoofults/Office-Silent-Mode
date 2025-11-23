@@ -9,22 +9,36 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import com.example.officesilentmode.R
 import java.util.Calendar
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var switchEnable: Switch
+    private lateinit var switchDarkMode: Switch
     private lateinit var textStartTime: TextView
     private lateinit var textEndTime: TextView
     private lateinit var buttonChangeStart: Button
     private lateinit var buttonChangeEnd: Button
 
-    // Default: 10:00 – 17:00
+    private lateinit var checkMon: CheckBox
+    private lateinit var checkTue: CheckBox
+    private lateinit var checkWed: CheckBox
+    private lateinit var checkThu: CheckBox
+    private lateinit var checkFri: CheckBox
+    private lateinit var checkSat: CheckBox
+    private lateinit var checkSun: CheckBox
+
+    private lateinit var textSummary: TextView
+    private lateinit var buttonAbout: Button
+
+    // Default times: 10:00 – 17:00
     private var startHour = 10
     private var startMinute = 0
     private var endHour = 17
@@ -35,23 +49,59 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // ✅ Apply dark / light theme BEFORE drawing UI
+        val initialPrefs = getSharedPreferences("settings", Context.MODE_PRIVATE)
+        val darkEnabled = initialPrefs.getBoolean("dark_mode", false)
+        if (darkEnabled) {
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+        } else {
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+        }
+
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
         switchEnable = findViewById(R.id.switchEnable)
+        switchDarkMode = findViewById(R.id.switchDarkMode)
         textStartTime = findViewById(R.id.textStartTime)
         textEndTime = findViewById(R.id.textEndTime)
         buttonChangeStart = findViewById(R.id.buttonChangeStart)
         buttonChangeEnd = findViewById(R.id.buttonChangeEnd)
 
-        // Load saved times & enabled state
+        textSummary = findViewById(R.id.textSummary)
+        buttonAbout = findViewById(R.id.buttonAbout)
+
+        checkMon = findViewById(R.id.checkMon)
+        checkTue = findViewById(R.id.checkTue)
+        checkWed = findViewById(R.id.checkWed)
+        checkThu = findViewById(R.id.checkThu)
+        checkFri = findViewById(R.id.checkFri)
+        checkSat = findViewById(R.id.checkSat)
+        checkSun = findViewById(R.id.checkSun)
+
+        // Load saved times and days
         loadSavedSettings()
         updateTimeLabels()
+        updateDayCheckboxes()
+        updateSummary()
 
         val enabled = prefs.getBoolean("enabled", false)
         switchEnable.isChecked = enabled
         if (enabled) {
             scheduleAlarms()
+        }
+
+        // Set dark mode switch state
+        switchDarkMode.isChecked = darkEnabled
+
+        // 🔘 Dark mode toggle logic
+        switchDarkMode.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("dark_mode", isChecked).apply()
+            if (isChecked) {
+                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+            } else {
+                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+            }
         }
 
         // Change start time
@@ -64,6 +114,7 @@ class MainActivity : AppCompatActivity() {
                 startMinute = m
                 saveTimes()
                 updateTimeLabels()
+                updateSummary()
                 if (switchEnable.isChecked) {
                     scheduleAlarms()
                     Toast.makeText(this, "Start time updated.", Toast.LENGTH_SHORT).show()
@@ -81,11 +132,35 @@ class MainActivity : AppCompatActivity() {
                 endMinute = m
                 saveTimes()
                 updateTimeLabels()
+                updateSummary()
                 if (switchEnable.isChecked) {
                     scheduleAlarms()
                     Toast.makeText(this, "End time updated.", Toast.LENGTH_SHORT).show()
                 }
             }
+        }
+
+        // Day checkbox listeners – save selection and update summary
+        val dayChangeListener: (CheckBox) -> Unit = {
+            saveDays()
+            updateSummary()
+            if (switchEnable.isChecked) {
+                Toast.makeText(this, "Active days updated.", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        checkMon.setOnCheckedChangeListener { _, _ -> dayChangeListener(checkMon) }
+        checkTue.setOnCheckedChangeListener { _, _ -> dayChangeListener(checkTue) }
+        checkWed.setOnCheckedChangeListener { _, _ -> dayChangeListener(checkWed) }
+        checkThu.setOnCheckedChangeListener { _, _ -> dayChangeListener(checkThu) }
+        checkFri.setOnCheckedChangeListener { _, _ -> dayChangeListener(checkFri) }
+        checkSat.setOnCheckedChangeListener { _, _ -> dayChangeListener(checkSat) }
+        checkSun.setOnCheckedChangeListener { _, _ -> dayChangeListener(checkSun) }
+
+        // About / Help screen
+        buttonAbout.setOnClickListener {
+            val intent = Intent(this, AboutActivity::class.java)
+            startActivity(intent)
         }
 
         // Enable / disable schedule
@@ -101,19 +176,19 @@ class MainActivity : AppCompatActivity() {
                     switchEnable.isChecked = false
                 } else {
                     scheduleAlarms()
-                    // If currently Mon–Fri and inside the time range, go silent now
+                    // If currently selected day & inside time range → silent now
                     enableSilentNowIfInWorkHours()
                     prefs.edit().putBoolean("enabled", true).apply()
                     Toast.makeText(
                         this,
-                        "Schedule enabled (Mon–Fri, ${formatTime(startHour, startMinute)} – ${formatTime(endHour, endMinute)}).",
+                        "Schedule enabled.",
                         Toast.LENGTH_LONG
                     ).show()
                 }
             } else {
                 cancelAlarms()
                 prefs.edit().putBoolean("enabled", false).apply()
-                // If currently in work hours, restore sound
+                // If currently selected day & in work hours → restore sound
                 disableSilentNowIfInWorkHours()
                 Toast.makeText(
                     this,
@@ -124,7 +199,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ----- Settings helpers -----
+    // ----- Load / save settings -----
 
     private fun loadSavedSettings() {
         startHour = prefs.getInt("startHour", 10)
@@ -147,8 +222,30 @@ class MainActivity : AppCompatActivity() {
         textEndTime.text = "End: ${formatTime(endHour, endMinute)}"
     }
 
+    private fun updateDayCheckboxes() {
+        // Default: Mon–Fri true, Sat–Sun false
+        checkMon.isChecked = prefs.getBoolean("day_mon", true)
+        checkTue.isChecked = prefs.getBoolean("day_tue", true)
+        checkWed.isChecked = prefs.getBoolean("day_wed", true)
+        checkThu.isChecked = prefs.getBoolean("day_thu", true)
+        checkFri.isChecked = prefs.getBoolean("day_fri", true)
+        checkSat.isChecked = prefs.getBoolean("day_sat", false)
+        checkSun.isChecked = prefs.getBoolean("day_sun", false)
+    }
+
+    private fun saveDays() {
+        prefs.edit()
+            .putBoolean("day_mon", checkMon.isChecked)
+            .putBoolean("day_tue", checkTue.isChecked)
+            .putBoolean("day_wed", checkWed.isChecked)
+            .putBoolean("day_thu", checkThu.isChecked)
+            .putBoolean("day_fri", checkFri.isChecked)
+            .putBoolean("day_sat", checkSat.isChecked)
+            .putBoolean("day_sun", checkSun.isChecked)
+            .apply()
+    }
+
     private fun formatTime(h: Int, m: Int): String {
-        // Simple 24-hour format HH:MM
         val hh = h.toString().padStart(2, '0')
         val mm = m.toString().padStart(2, '0')
         return "$hh:$mm"
@@ -166,8 +263,80 @@ class MainActivity : AppCompatActivity() {
             },
             initialHour,
             initialMinute,
-            true // 24-hour view
+            true
         ).show()
+    }
+
+    // ----- Summary text -----
+
+    private fun updateSummary() {
+        val dayNames = mutableListOf<String>()
+        if (checkMon.isChecked) dayNames.add("Mon")
+        if (checkTue.isChecked) dayNames.add("Tue")
+        if (checkWed.isChecked) dayNames.add("Wed")
+        if (checkThu.isChecked) dayNames.add("Thu")
+        if (checkFri.isChecked) dayNames.add("Fri")
+        if (checkSat.isChecked) dayNames.add("Sat")
+        if (checkSun.isChecked) dayNames.add("Sun")
+
+        val daysPart = if (dayNames.isEmpty()) {
+            "No days selected"
+        } else {
+            dayNames.joinToString(", ")
+        }
+
+        val timePart = "${formatTime(startHour, startMinute)} – ${formatTime(endHour, endMinute)}"
+
+        textSummary.text = "Active: $daysPart • $timePart"
+    }
+
+    // ----- Helpers to check current day/time -----
+
+    private fun isSelectedDay(cal: Calendar = Calendar.getInstance()): Boolean {
+        val day = cal.get(Calendar.DAY_OF_WEEK)
+        return when (day) {
+            Calendar.MONDAY -> prefs.getBoolean("day_mon", true)
+            Calendar.TUESDAY -> prefs.getBoolean("day_tue", true)
+            Calendar.WEDNESDAY -> prefs.getBoolean("day_wed", true)
+            Calendar.THURSDAY -> prefs.getBoolean("day_thu", true)
+            Calendar.FRIDAY -> prefs.getBoolean("day_fri", true)
+            Calendar.SATURDAY -> prefs.getBoolean("day_sat", false)
+            Calendar.SUNDAY -> prefs.getBoolean("day_sun", false)
+            else -> false
+        }
+    }
+
+    private fun isInWorkHours(cal: Calendar = Calendar.getInstance()): Boolean {
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val minute = cal.get(Calendar.MINUTE)
+        val currentMinutes = hour * 60 + minute
+        val startMinutes = startHour * 60 + startMinute
+        val endMinutes = endHour * 60 + endMinute
+        return currentMinutes in startMinutes until endMinutes
+    }
+
+    private fun enableSilentNowIfInWorkHours() {
+        val cal = Calendar.getInstance()
+        if (isSelectedDay(cal) && isInWorkHours(cal)) {
+            val notificationManager = getSystemService(NotificationManager::class.java)
+            if (notificationManager.isNotificationPolicyAccessGranted) {
+                notificationManager.setInterruptionFilter(
+                    NotificationManager.INTERRUPTION_FILTER_NONE
+                )
+            }
+        }
+    }
+
+    private fun disableSilentNowIfInWorkHours() {
+        val cal = Calendar.getInstance()
+        if (isSelectedDay(cal) && isInWorkHours(cal)) {
+            val notificationManager = getSystemService(NotificationManager::class.java)
+            if (notificationManager.isNotificationPolicyAccessGranted) {
+                notificationManager.setInterruptionFilter(
+                    NotificationManager.INTERRUPTION_FILTER_ALL
+                )
+            }
+        }
     }
 
     // ----- DND permission -----
@@ -272,57 +441,5 @@ class MainActivity : AppCompatActivity() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         alarmManager.cancel(endPendingIntent)
-    }
-
-    // ----- “Run now” helpers -----
-
-    private fun enableSilentNowIfInWorkHours() {
-        val cal = Calendar.getInstance()
-
-        val day = cal.get(Calendar.DAY_OF_WEEK)
-        val hour = cal.get(Calendar.HOUR_OF_DAY)
-        val minute = cal.get(Calendar.MINUTE)
-
-        val isWeekday = day != Calendar.SATURDAY && day != Calendar.SUNDAY
-
-        val currentMinutes = hour * 60 + minute
-        val startMinutes = startHour * 60 + startMinute
-        val endMinutes = endHour * 60 + endMinute
-
-        val inWorkHours = currentMinutes in startMinutes until endMinutes
-
-        if (isWeekday && inWorkHours) {
-            val notificationManager = getSystemService(NotificationManager::class.java)
-            if (notificationManager.isNotificationPolicyAccessGranted) {
-                notificationManager.setInterruptionFilter(
-                    NotificationManager.INTERRUPTION_FILTER_NONE
-                )
-            }
-        }
-    }
-
-    private fun disableSilentNowIfInWorkHours() {
-        val cal = Calendar.getInstance()
-
-        val day = cal.get(Calendar.DAY_OF_WEEK)
-        val hour = cal.get(Calendar.HOUR_OF_DAY)
-        val minute = cal.get(Calendar.MINUTE)
-
-        val isWeekday = day != Calendar.SATURDAY && day != Calendar.SUNDAY
-
-        val currentMinutes = hour * 60 + minute
-        val startMinutes = startHour * 60 + startMinute
-        val endMinutes = endHour * 60 + endMinute
-
-        val inWorkHours = currentMinutes in startMinutes until endMinutes
-
-        if (isWeekday && inWorkHours) {
-            val notificationManager = getSystemService(NotificationManager::class.java)
-            if (notificationManager.isNotificationPolicyAccessGranted) {
-                notificationManager.setInterruptionFilter(
-                    NotificationManager.INTERRUPTION_FILTER_ALL
-                )
-            }
-        }
     }
 }

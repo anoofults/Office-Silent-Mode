@@ -14,22 +14,20 @@ class SilenceReceiver : BroadcastReceiver() {
         val notificationManager =
             context.getSystemService(NotificationManager::class.java)
 
-        // If user didn't give DND permission, do nothing
         if (!notificationManager.isNotificationPolicyAccessGranted) {
             return
         }
 
         when (action) {
             "START_SILENT" -> {
-                if (isWeekday()) {
-                    // No interruptions (full DND / silent)
+                if (isSelectedDay(context)) {
                     notificationManager.setInterruptionFilter(
                         NotificationManager.INTERRUPTION_FILTER_NONE
                     )
                 }
             }
             "END_SILENT" -> {
-                // Back to normal
+                // Always restore sound at end time
                 notificationManager.setInterruptionFilter(
                     NotificationManager.INTERRUPTION_FILTER_ALL
                 )
@@ -37,9 +35,20 @@ class SilenceReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun isWeekday(): Boolean {
+    private fun isSelectedDay(context: Context): Boolean {
+        val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         val cal = Calendar.getInstance()
         val day = cal.get(Calendar.DAY_OF_WEEK)
-        return day != Calendar.SATURDAY && day != Calendar.SUNDAY
+
+        return when (day) {
+            Calendar.MONDAY -> prefs.getBoolean("day_mon", true)
+            Calendar.TUESDAY -> prefs.getBoolean("day_tue", true)
+            Calendar.WEDNESDAY -> prefs.getBoolean("day_wed", true)
+            Calendar.THURSDAY -> prefs.getBoolean("day_thu", true)
+            Calendar.FRIDAY -> prefs.getBoolean("day_fri", true)
+            Calendar.SATURDAY -> prefs.getBoolean("day_sat", false)
+            Calendar.SUNDAY -> prefs.getBoolean("day_sun", false)
+            else -> false
+        }
     }
 }
