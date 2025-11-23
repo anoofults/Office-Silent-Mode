@@ -47,7 +47,13 @@ class MainActivity : AppCompatActivity() {
                     // Turn switch back off until permission is given
                     switchEnable.isChecked = false
                 } else {
+                    // Set alarms for future days
                     scheduleAlarms()
+
+                    // ✅ NEW: if it's a weekday and time is between 10:00 and 17:00,
+                    // make the phone silent immediately
+                    enableSilentNowIfInWorkHours()
+
                     prefs.edit().putBoolean("enabled", true).apply()
                     Toast.makeText(
                         this,
@@ -58,13 +64,19 @@ class MainActivity : AppCompatActivity() {
             } else {
                 cancelAlarms()
                 prefs.edit().putBoolean("enabled", false).apply()
+
+                // 🔥 NEW: If it's currently in scheduled silent time,
+                // turn sound back ON immediately
+                disableSilentNowIfInWorkHours()
+
                 Toast.makeText(
                     this,
-                    "Schedule disabled.",
+                    "Schedule disabled and sound restored.",
                     Toast.LENGTH_SHORT
                 ).show()
             }
         }
+
     }
 
     private fun hasDndPermission(): Boolean {
@@ -142,6 +154,62 @@ class MainActivity : AppCompatActivity() {
             endPendingIntent
         )
     }
+
+    private fun enableSilentNowIfInWorkHours() {
+        val cal = Calendar.getInstance()
+
+        val day = cal.get(Calendar.DAY_OF_WEEK)
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val minute = cal.get(Calendar.MINUTE)
+
+        // Only Monday–Friday
+        val isWeekday = day != Calendar.SATURDAY && day != Calendar.SUNDAY
+
+        // Convert current time to minutes from midnight
+        val currentMinutes = hour * 60 + minute
+        val startMinutes = 10 * 60        // 10:00
+        val endMinutes = 17 * 60          // 17:00
+
+        // We want: 10:00 <= time < 17:00
+        val inWorkHours = currentMinutes in startMinutes until endMinutes
+
+        if (isWeekday && inWorkHours) {
+            val notificationManager = getSystemService(NotificationManager::class.java)
+            if (notificationManager.isNotificationPolicyAccessGranted) {
+                notificationManager.setInterruptionFilter(
+                    NotificationManager.INTERRUPTION_FILTER_NONE
+                )
+            }
+        }
+    }
+
+    private fun disableSilentNowIfInWorkHours() {
+        val cal = Calendar.getInstance()
+
+        val day = cal.get(Calendar.DAY_OF_WEEK)
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val minute = cal.get(Calendar.MINUTE)
+
+        // Monday–Friday only
+        val isWeekday = day != Calendar.SATURDAY && day != Calendar.SUNDAY
+
+        val currentMinutes = hour * 60 + minute
+        val startMinutes = 10 * 60       // 10:00
+        val endMinutes = 17 * 60         // 17:00
+
+        val inWorkHours = currentMinutes in startMinutes until endMinutes
+
+        if (isWeekday && inWorkHours) {
+            val notificationManager = getSystemService(NotificationManager::class.java)
+            if (notificationManager.isNotificationPolicyAccessGranted) {
+                notificationManager.setInterruptionFilter(
+                    NotificationManager.INTERRUPTION_FILTER_ALL
+                )
+            }
+        }
+    }
+
+
 
     private fun cancelAlarms() {
         val alarmManager = getSystemService(ALARM_SERVICE) as AlarmManager
